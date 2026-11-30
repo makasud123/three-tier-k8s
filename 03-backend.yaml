@@ -12,7 +12,7 @@ spec:
     spec:
       containers:
         - name: backend
-          image: maksood123/three-tier-backend:v2
+          image: maksood123/three-tier-backend:v1.0
           ports: [{ containerPort: 3000 }]
           env:
             - name: DB_HOST
