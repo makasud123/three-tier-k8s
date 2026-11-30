@@ -1,0 +1,48 @@
+pipeline {
+    agent any
+
+    parameters {
+        string(name: 'TAG', defaultValue: 'v1.0', description: 'Image tag passed automatically from CI')
+    }
+
+    environment {
+        DOCKER_USER = 'maksood123'
+        REPO_URL    = 'github.com/makasud123/three-tier-k8s.git'
+    }
+
+    stages {
+        stage('1. Checkout Manifests') {
+            steps {
+                git branch: 'main', url: 'https://github.com/makasud123/three-tier-k8s.git'
+            }
+        }
+
+        stage('2. Update Image Tags in YAML') {
+            steps {
+                sh """
+                    sed -i "s|${DOCKER_USER}/three-tier-db:.*|${DOCKER_USER}/three-tier-db:${params.TAG}|g" 02-database.yaml
+                    sed -i "s|${DOCKER_USER}/three-tier-backend:.*|${DOCKER_USER}/three-tier-backend:${params.TAG}|g" 03-backend.yaml
+                    sed -i "s|${DOCKER_USER}/three-tier-frontend:.*|${DOCKER_USER}/three-tier-frontend:${params.TAG}|g" 04-frontend.yaml
+                """
+            }
+        }
+
+        stage('3. Commit & Push for ArgoCD') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'github-creds',
+                    usernameVariable: 'USER',
+                    passwordVariable: 'PASS'
+                )]) {
+                    sh """
+                        git config user.name "Jenkins CD"
+                        git config user.email "jenkins@ci-cd.local"
+                        git add *.yaml
+                        git commit -m "chore(cd): deploy image tag ${params.TAG}" || echo "No changes to commit"
+                        git push https://${USER}:${PASS}@${REPO_URL} HEAD:main
+                    """
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,65 @@
+pipeline {
+    agent any
+
+    parameters {
+        string(name: 'TAG', defaultValue: 'v1.0', description: 'Enter the Docker image tag (e.g., v1.0, v1.1)')
+    }
+
+    triggers {
+        githubPush()
+    }
+
+    environment {
+        DOCKER_USER = 'maksood123'
+    }
+
+    stages {
+        stage('1. Checkout Code') {
+            steps {
+                git branch: 'main', url: 'https://github.com/makasud123/new-Jenkins.git'
+            }
+        }
+
+        stage('2. Build All 3 Docker Images') {
+            steps {
+                sh """
+                    docker build -t ${DOCKER_USER}/three-tier-db:${params.TAG} ./three-tier-code/database
+                    docker build -t ${DOCKER_USER}/three-tier-backend:${params.TAG} ./three-tier-code/backend
+                    docker build -t ${DOCKER_USER}/three-tier-frontend:${params.TAG} ./three-tier-code/frontend
+                """
+            }
+        }
+
+        stage('3. Push Images to Docker Hub') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'docker-hub-creds',
+                    usernameVariable: 'USER',
+                    passwordVariable: 'PASS'
+                )]) {
+                    sh """
+                        echo "$PASS" | docker login -u "$USER" --password-stdin
+                        docker push ${DOCKER_USER}/three-tier-db:${params.TAG}
+                        docker push ${DOCKER_USER}/three-tier-backend:${params.TAG}
+                        docker push ${DOCKER_USER}/three-tier-frontend:${params.TAG}
+                    """
+                }
+            }
+        }
+
+        stage('4. Automatically Trigger CD') {
+            steps {
+                build job: 'three-tier-cd',
+                      parameters: [string(name: 'TAG', value: "${params.TAG}")],
+                      wait: false
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'docker logout || true'
+            sh 'docker image prune -f'
+        }
+    }
+}

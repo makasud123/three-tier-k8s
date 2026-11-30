@@ -1,0 +1,97 @@
+pipeline {
+    agent any
+
+    parameters {
+        string(name: 'TAG', defaultValue: 'v1.0', description: 'Enter the Docker image tag (e.g., v1.0, v1.1)')
+    }
+
+    triggers {
+        githubPush()
+    }
+
+    environment {
+        DOCKER_USER  = 'maksood123'
+        SCANNER_HOME = tool 'sonar-scanner'
+    }
+
+    stages {
+        stage('1. Checkout Code') {
+            steps {
+                git branch: 'main', url: 'https://github.com/makasud123/new-Jenkins.git'
+            }
+        }
+
+         stage('2. SonarQube Code Scan') {
+            steps {
+                withSonarQubeEnv('sonarqube-server') {
+                    sh """
+                        ${SCANNER_HOME}/bin/sonar-scanner \
+                        -Dsonar.projectKey=three-tier-app \
+                        -Dsonar.projectName=three-tier-app \
+                        -Dsonar.sources=./three-tier-code \
+                        -Dsonar.exclusions=**/node_modules/** \
+                        -Dsonar.javascript.node.maxspace=512 \
+                        -Dsonar.javascript.createTSProgramForOrphanFiles=false
+                    """
+                }
+            }
+        }
+        stage('3. OWASP Dependency Scan') {
+            steps {
+                dependencyCheck additionalArguments: '--scan ./three-tier-code --format XML', odcInstallation: 'DP-Check'
+                dependencyCheckPublisher pattern: '**/dependency-check-report.xml'
+            }
+        }
+
+        stage('3. Build All 3 Docker Images') {
+            steps {
+                sh """
+                    docker build -t ${DOCKER_USER}/three-tier-db:${params.TAG} ./three-tier-code/database
+                    docker build -t ${DOCKER_USER}/three-tier-backend:${params.TAG} ./three-tier-code/backend
+                    docker build -t ${DOCKER_USER}/three-tier-frontend:${params.TAG} ./three-tier-code/frontend
+                """
+            }
+        }
+         stage('4. Trivy Image Vulnerability Scan') {
+            steps {
+                sh """
+                    trivy image --severity HIGH,CRITICAL --exit-code 0 ${DOCKER_USER}/three-tier-db:${params.TAG}
+                    trivy image --severity HIGH,CRITICAL --exit-code 0 ${DOCKER_USER}/three-tier-backend:${params.TAG}
+                    trivy image --severity HIGH,CRITICAL --exit-code 0 ${DOCKER_USER}/three-tier-frontend:${params.TAG}
+                """
+            }
+        }
+
+        stage('4. Push Images to Docker Hub') {
+            steps {
+                withCredentials([usernamePassword(
+                    credentialsId: 'docker-hub-creds',
+                    usernameVariable: 'USER',
+                    passwordVariable: 'PASS'
+                )]) {
+                    sh """
+                        echo "$PASS" | docker login -u "$USER" --password-stdin
+                        docker push ${DOCKER_USER}/three-tier-db:${params.TAG}
+                        docker push ${DOCKER_USER}/three-tier-backend:${params.TAG}
+                        docker push ${DOCKER_USER}/three-tier-frontend:${params.TAG}
+                    """
+                }
+            }
+        }
+
+        stage('5. Automatically Trigger CD') {
+            steps {
+                build job: 'three-tier-cd',
+                      parameters: [string(name: 'TAG', value: "${params.TAG}")],
+                      wait: false
+            }
+        }
+    }
+
+    post {
+        always {
+            sh 'docker logout || true'
+            sh 'docker image prune -f'
+        }
+    }
+}
