@@ -22,7 +22,7 @@ spec:
     spec:
       containers:
         - name: mariadb
-          image: maksood123/three-tier-db:v1.0
+          image: maksood123/three-tier-db:v2
           ports: [{ containerPort: 3306 }]
           env:
             - name: MYSQL_DATABASE

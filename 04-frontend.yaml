@@ -12,7 +12,7 @@ spec:
     spec:
       containers:
         - name: frontend
-          image: maksood123/three-tier-frontend:v1.0
+          image: maksood123/three-tier-frontend:v2
           ports: [{ containerPort: 80 }]
 ---
 apiVersion: v1
